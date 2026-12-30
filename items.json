@@ -1,15 +1,19 @@
 [
   {
     "name": "PIPE",
-    "rate": "10",
-    "unit": "pcs",
-    "image": "images/1798620830642.jpg",
+    "rate": "25",
+    "unit": "PCS",
+    "image": "images/1798620894717.jpg",
     "code": "",
     "qty": 12,
     "history": [
       {
         "date": "2026-12-30",
         "rate": "10"
+      },
+      {
+        "date": "2026-12-30",
+        "rate": "25"
       }
     ],
     "log": [
