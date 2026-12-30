@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardware price list</title>
+<style>
+:root{--bg:#eef1f3;--card:#fff;--ink:#17242e;--steel:#31495c;--hi:#ffc21c;--line:#c9d1d8}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--steel);color:#fff;padding:28px 5%;border-bottom:8px solid var(--hi)}
+h1{margin:0 0 6px;font-size:2rem}
+main{padding:20px 5%;max-width:1200px;margin:auto}
+input,button,.btn{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:4px}
+button,.btn{background:var(--hi);color:var(--ink);border:0;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}
+#search{width:100%;margin-bottom:18px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+article{background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column}
+article img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#fff}
+article div{padding:12px;display:grid;gap:8px}
+article h2{font-size:1.05rem;margin:0}
+.rate{font-size:1.5rem;font-weight:700;border-left:6px solid var(--hi);padding-left:8px}
+#admin{background:var(--card);border:1px solid var(--line);padding:16px;margin-top:32px}
+#admin form{display:grid;gap:10px;max-width:420px;margin-top:12px}
+#status{font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:8px}
+td,th{border-bottom:1px solid var(--line);padding:4px;text-align:left}
+.up{color:#b3261e}.down{color:#1b7a3a}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1 id="shop"></h1><div id="tag">New items and dealer rates</div></header>
+<main>
+  <input id="search" placeholder="Search items" aria-label="Search items">
+  <div id="grid"></div>
+
+  <details id="admin">
+    <summary>Owner: add or remove items</summary>
+    <form id="login">
+      <input id="owner" placeholder="GitHub username" required>
+      <input id="repo" placeholder="Repository name" required>
+      <input id="token" type="password" placeholder="GitHub access token" required>
+      <button>Connect</button>
+    </form>
+    <form id="add" hidden>
+      <input id="name" placeholder="Item name, e.g. Door hinge 4 inch" required>
+      <input id="rate" type="number" min="0" step="0.01" placeholder="Rate in ₹" required>
+      <input id="unit" placeholder="Unit, e.g. piece, box, kg" required>
+      <label>Photo (leave empty to keep the current one)<br><input id="photo" type="file" accept="image/*"></label>
+      <button>Save item</button>
+    </form>
+    <p id="status" role="status"></p>
+  </details>
+</main>
+
+<script>
+// Change these two lines to your details
+const SHOP = "My Hardware Store";
+const PHONE = "919999999999"; // WhatsApp number with country code
+
+const $ = id => document.getElementById(id);
+let items = [], gh = null;
+$("shop").textContent = document.title = SHOP;
+
+if (location.hostname.endsWith(".github.io")) {
+  $("owner").value = location.hostname.split(".")[0];
+  $("repo").value = location.pathname.split("/")[1] || location.hostname;
+}
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function history(i) {
+  const rows = i.history || [{ date: "Earlier", rate: i.rate }];
+  const wrap = el("details"), table = el("table");
+  wrap.append(el("summary", "Rate history (" + rows.length + ")"), table);
+  const head = el("tr");
+  head.append(el("th", "Date"), el("th", "Rate"), el("th", "Change"));
+  table.append(head);
+  for (let n = rows.length - 1; n >= 0; n--) {
+    const tr = el("tr");
+    let text = "First", cls = "";
+    if (n > 0) {
+      const old = Number(rows[n - 1].rate), diff = Number(rows[n].rate) - old;
+      cls = diff > 0 ? "up" : diff < 0 ? "down" : "";
+      text = diff === 0 ? "No change" : (diff > 0 ? "▲ ₹" : "▼ ₹") + Math.abs(diff).toFixed(2) +
+        (old ? " (" + Math.abs(diff / old * 100).toFixed(1) + "%)" : "");
+    }
+    tr.append(el("td", rows[n].date), el("td", "₹" + rows[n].rate), el("td", text, cls));
+    table.append(tr);
+  }
+  return wrap;
+}
+
+function render() {
+  const q = $("search").value.toLowerCase();
+  const list = items.filter(i => i.name.toLowerCase().includes(q));
+  $("grid").replaceChildren(...list.map(i => {
+    const card = el("article"), img = el("img"), box = el("div");
+    img.src = i.preview || i.image;
+    img.alt = i.name;
+    const ask = el("a", "Enquire on WhatsApp", "btn");
+    ask.href = "https://wa.me/" + PHONE + "?text=" + encodeURIComponent("I am interested in " + i.name);
+    ask.target = "_blank";
+    box.append(el("h2", i.name), el("span", "₹" + Number(i.rate).toLocaleString("en-IN") + " / " + i.unit, "rate"), ask);
+    if (gh) {
+      box.append(history(i));
+      const del = el("button", "Remove item");
+      del.onclick = () => {
+        if (del.textContent !== "Tap again to remove") return del.textContent = "Tap again to remove";
+        run(() => saveList(list => list.filter(x => x.name !== i.name)), "Item removed.");
+      };
+      box.append(del);
+    }
+    card.append(img, box);
+    return card;
+  }));
+  if (!list.length) $("grid").append(el("p", items.length ? "No item matches your search." : "No items yet. The owner can add them below."));
+}
+
+async function api(path, body) {
+  const res = await fetch(`https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${path}`, {
+    method: body ? "PUT" : "GET",
+    cache: "no-store",
+    headers: { Authorization: "Bearer " + gh.token, Accept: "application/vnd.github+json" },
+    body: body && JSON.stringify(body)
+  });
+  if (res.status === 404 && !body) return null;
+  if (!res.ok) throw new Error("GitHub error " + res.status + ". Check the username, repository and token.");
+  return res.json();
+}
+
+const encode = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const decode = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), c => c.charCodeAt(0)));
+
+async function readList() {
+  const file = await api("items.json");
+  return { sha: file?.sha, list: file ? JSON.parse(decode(file.content)) : [] };
+}
+
+async function saveList(change) {
+  const { sha, list } = await readList();
+  const next = change(list);
+  await api("items.json", { message: "Update price list", sha, content: encode(JSON.stringify(next, null, 2)) });
+  items = next.map(n => ({ ...n, preview: items.find(o => o.image === n.image)?.preview }));
+}
+
+// Shrink large phone photos before upload
+async function shrink(file) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 900 / Math.max(bmp.width, bmp.height));
+  const c = el("canvas");
+  c.width = bmp.width * scale;
+  c.height = bmp.height * scale;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.8);
+}
+
+let busy = false;
+async function run(task, done) {
+  if (busy) return;
+  busy = true;
+  $("status").textContent = "Please wait...";
+  try {
+    await task();
+    $("status").textContent = done;
+    render();
+  } catch (e) {
+    $("status").textContent = e.message;
+  }
+  busy = false;
+}
+
+$("login").onsubmit = e => {
+  e.preventDefault();
+  run(async () => {
+    gh = { owner: $("owner").value.trim(), repo: $("repo").value.trim(), token: $("token").value.trim() };
+    try {
+      await api("index.html").then(f => { if (!f) throw new Error("index.html not found in that repository."); });
+      items = (await readList()).list;
+    } catch (err) { gh = null; throw err; }
+    $("login").hidden = true;
+    $("add").hidden = false;
+  }, "Connected. You can add items now.");
+};
+
+$("add").onsubmit = e => {
+  e.preventDefault();
+  run(async () => {
+    const name = $("name").value.trim(), rate = $("rate").value, unit = $("unit").value.trim();
+    const file = $("photo").files[0];
+    const current = (await readList()).list.find(x => x.name === name);
+    if (!file && !current) throw new Error("Choose a photo for a new item.");
+    let data, image = current?.image;
+    if (file) {
+      data = await shrink(file);
+      image = "images/" + Date.now() + ".jpg";
+      await api(image, { message: "Add item photo", content: data.split(",")[1] });
+    }
+    await saveList(list => {
+      const old = list.find(x => x.name === name);
+      const past = old ? old.history || [{ date: "Earlier", rate: old.rate }] : [];
+      const today = new Date().toLocaleDateString("en-CA");
+      const item = { name, rate, unit, image, history: [...past, { date: today, rate }] };
+      return [item, ...list.filter(x => x.name !== name)];
+    });
+    if (data) items.find(x => x.image === image).preview = data;
+    $("add").reset();
+  }, "Item saved. Dealers will see it in a minute or two.");
+};
+
+$("search").oninput = render;
+fetch("items.json?t=" + Date.now()).then(r => r.ok ? r.json() : []).then(d => { items = d; }).catch(() => {}).finally(render);
+</script>
+</body>
+</html>
