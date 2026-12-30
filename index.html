@@ -25,6 +25,22 @@ article h2{font-size:1.05rem;margin:0}
 #status{font-weight:600}
 table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:8px}
 td,th{border-bottom:1px solid var(--line);padding:4px;text-align:left}
+#tools{margin-top:20px;display:grid;gap:10px}
+#tools h3{margin:8px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+#reader{max-width:420px}
+select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:4px;max-width:100%}
+video{width:100%;max-width:420px}
+#report{overflow-x:auto}
+#share{margin-bottom:12px}
+@media print{
+  #share,#search,#admin,#grid button,#grid .btn,#grid details,#grid .stock{display:none!important}
+  body{background:#fff}
+  header{background:#fff;color:#000}
+  main{padding:10px 0}
+  #grid{grid-template-columns:repeat(3,1fr);gap:8px}
+  article{break-inside:avoid}
+}
 .up{color:#b3261e}.down{color:#1b7a3a}
 [hidden]{display:none!important}
 </style>
@@ -32,6 +48,10 @@ td,th{border-bottom:1px solid var(--line);padding:4px;text-align:left}
 <body>
 <header><h1 id="shop"></h1><div id="tag">New items and dealer rates</div></header>
 <main>
+  <div class="row" id="share">
+    <button type="button" id="send">Send price list on WhatsApp</button>
+    <button type="button" id="pdf">Print or save as PDF</button>
+  </div>
   <input id="search" placeholder="Search items" aria-label="Search items">
   <div id="grid"></div>
 
@@ -49,17 +69,63 @@ td,th{border-bottom:1px solid var(--line);padding:4px;text-align:left}
       <input id="rate" type="number" min="0" step="0.01" placeholder="Rate in ₹" required>
       <input id="unit" placeholder="Unit, e.g. piece, box, kg" required>
       <label>Photo (leave empty to keep the current one)<br><input id="photo" type="file" accept="image/*"></label>
+      <input id="code" placeholder="Barcode number (optional)">
+      <input id="qty" type="number" min="0" step="1" placeholder="Stock quantity">
+      <button type="button" id="snap">Take photo with camera</button>
+      <video id="video" playsinline muted hidden></video>
+      <img id="shotView" alt="Captured photo" width="200" hidden>
       <button>Save item</button>
     </form>
     <p id="status" role="status"></p>
+    <div id="tools" hidden>
+      <h3>Scan and update stock</h3>
+      <div class="row">
+        <input id="scan" placeholder="Scan or type barcode">
+        <button type="button" id="camera">Scan with camera</button>
+      </div>
+      <div id="reader"></div>
+      <div class="row">
+        <input id="count" type="number" min="1" step="1" value="1" aria-label="Quantity">
+        <button type="button" id="stockIn">Stock in</button>
+        <button type="button" id="stockOut">Stock out</button>
+      </div>
+      <h3>Reports</h3>
+      <div id="report"></div>
+      <div class="row"><button type="button" id="csv">Download stock report</button></div>
+      <h3>Dealers and shipments</h3>
+      <div class="row">
+        <input id="vault" value="dealer-data" aria-label="Private repository name">
+        <button type="button" id="openDealers">Open dealer list</button>
+      </div>
+      <div id="dealerBox" hidden>
+        <div class="row">
+          <input id="dName" placeholder="New dealer name">
+          <input id="dPhone" placeholder="Phone">
+          <input id="dCity" placeholder="City or address">
+          <button type="button" id="addDealer">Add dealer</button>
+        </div>
+        <h4>New shipment</h4>
+        <div class="row">
+          <select id="dealer" aria-label="Dealer"></select>
+          <select id="product" aria-label="Item"></select>
+          <input id="shipQty" type="number" min="1" step="1" placeholder="Quantity">
+          <button type="button" id="addLine">Add to shipment</button>
+        </div>
+        <div id="lines"></div>
+        <button type="button" id="saveOrder">Save shipment</button>
+        <h4>Shipments</h4>
+        <div id="orders"></div>
+      </div>
+    </div>
     <button id="logout" type="button" hidden>Sign out and forget token</button>
   </details>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script>
 // Change these two lines to your details
-const SHOP = "My Hardware Store";
-const PHONE = "919999999999"; // WhatsApp number with country code
+const SHOP = "City Trader";
+const PHONE = "918233165839"; // WhatsApp number with country code
 
 const $ = id => document.getElementById(id);
 let items = [], gh = null;
@@ -99,7 +165,89 @@ function history(i) {
   return wrap;
 }
 
+const today = () => new Date().toLocaleDateString("en-CA");
+
+function table(rows) {
+  const t = el("table");
+  rows.forEach(r => {
+    const tr = el("tr");
+    r.forEach(v => tr.append(el("td", String(v))));
+    t.append(tr);
+  });
+  return t;
+}
+
+function report() {
+  if (!gh) return;
+  const qty = i => Number(i.qty || 0);
+  const value = items.reduce((sum, i) => sum + qty(i) * i.rate, 0);
+  const low = items.filter(i => qty(i) <= 5);
+  const moves = items.flatMap(i => (i.log || []).map(m => [m.date, i.name, m.change > 0 ? "In " + m.change : "Out " + -m.change, m.at]))
+    .sort((a, b) => b[3] - a[3]).slice(0, 15).map(r => r.slice(0, 3));
+  $("report").replaceChildren(
+    table([["Total items", items.length], ["Total units", items.reduce((s, i) => s + qty(i), 0)],
+      ["Stock value at listed rates", "₹" + value.toLocaleString("en-IN")]]),
+    el("h4", "Low stock (5 or less)"),
+    low.length ? table(low.map(i => [i.name, qty(i) + " " + i.unit])) : el("p", "No low stock items."),
+    el("h4", "Recent stock movement"),
+    moves.length ? table(moves) : el("p", "No stock updates yet."));
+}
+
+function changeStock(sign) {
+  const code = $("scan").value.trim(), n = Number($("count").value);
+  if (!code || !Number.isInteger(n) || n < 1) return $("status").textContent = "Enter a barcode and a whole quantity.";
+  let message = {};
+  run(async () => {
+    await saveList(list => {
+      const item = list.find(x => x.code === code);
+      if (!item) throw new Error("No item has this barcode. Add it above first.");
+      const qty = Number(item.qty || 0) + sign * n;
+      if (qty < 0) throw new Error("Only " + (item.qty || 0) + " in stock.");
+      item.qty = qty;
+      item.log = [...(item.log || []), { date: today(), at: Date.now(), change: sign * n }].slice(-100);
+      message = item.name + ": " + qty + " " + item.unit + " in stock.";
+      return list;
+    });
+    $("scan").value = "";
+  }, "Stock updated.").then(() => { if ($("status").textContent === "Stock updated.") $("status").textContent = message; });
+}
+$("stockIn").onclick = () => changeStock(1);
+$("stockOut").onclick = () => changeStock(-1);
+
+let reader;
+$("camera").onclick = async () => {
+  if (reader) return;
+  try {
+    reader = new Html5Qrcode("reader");
+    await reader.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 260, height: 140 } }, async text => {
+      if (!reader) return;
+      const r = reader;
+      reader = null;
+      $("scan").value = text;
+      if (!$("code").value) $("code").value = text;
+      await r.stop();
+      r.clear();
+      $("status").textContent = "Scanned " + text;
+    });
+  } catch {
+    reader = null;
+    $("status").textContent = "Camera could not start. Allow camera access or type the barcode.";
+  }
+};
+
+$("csv").onclick = () => {
+  const rows = [["Item", "Barcode", "Rate", "Unit", "Stock", "Value"],
+    ...items.map(i => [i.name, i.code || "", i.rate, i.unit, i.qty || 0, (i.qty || 0) * i.rate])];
+  const text = rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n");
+  const a = el("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/csv" }));
+  a.download = "stock-" + today() + ".csv";
+  a.click();
+};
+
 function render() {
+  report();
+  dealerView();
   const q = $("search").value.toLowerCase();
   const list = items.filter(i => i.name.toLowerCase().includes(q));
   $("grid").replaceChildren(...list.map(i => {
@@ -111,7 +259,7 @@ function render() {
     ask.target = "_blank";
     box.append(el("h2", i.name), el("span", "₹" + Number(i.rate).toLocaleString("en-IN") + " / " + i.unit, "rate"), ask);
     if (gh) {
-      box.append(history(i));
+      box.append(el("span", "Stock: " + (i.qty || 0) + " " + i.unit, "stock"), history(i));
       const del = el("button", "Remove item");
       del.onclick = () => {
         if (del.textContent !== "Tap again to remove") return del.textContent = "Tap again to remove";
@@ -191,6 +339,11 @@ $("login").onsubmit = e => {
     } catch (err) { gh = null; throw err; }
     $("login").hidden = true;
     $("add").hidden = false;
+    $("tools").hidden = false;
+    try {
+      const v = localStorage.getItem("priceListVault");
+      if (v) { $("vault").value = v; await openDealers(); }
+    } catch {}
     $("logout").hidden = false;
     try {
       if ($("remember").checked) localStorage.setItem("priceListLogin", JSON.stringify(gh));
@@ -202,7 +355,7 @@ $("add").onsubmit = e => {
   e.preventDefault();
   run(async () => {
     const name = $("name").value.trim(), rate = $("rate").value, unit = $("unit").value.trim();
-    const file = $("photo").files[0];
+    const file = $("photo").files[0] || shot;
     const current = (await readList()).list.find(x => x.name === name);
     if (!file && !current) throw new Error("Choose a photo for a new item.");
     let data, image = current?.image;
@@ -214,17 +367,161 @@ $("add").onsubmit = e => {
     await saveList(list => {
       const old = list.find(x => x.name === name);
       const past = old ? old.history || [{ date: "Earlier", rate: old.rate }] : [];
-      const today = new Date().toLocaleDateString("en-CA");
-      const item = { name, rate, unit, image, history: [...past, { date: today, rate }] };
+      const code = $("code").value.trim() || old?.code || "";
+      if (code && list.some(x => x.code === code && x.name !== name)) throw new Error("Another item already uses this barcode.");
+      const qty = $("qty").value === "" ? Number(old?.qty || 0) : Number($("qty").value);
+      const changed = !old || Number(old.rate) !== Number(rate);
+      const item = { ...old, name, rate, unit, image, code, qty,
+        history: changed ? [...past, { date: today(), rate }] : past };
+      const diff = qty - Number(old?.qty || 0);
+      if (diff) item.log = [...(old?.log || []), { date: today(), at: Date.now(), change: diff }].slice(-100);
       return [item, ...list.filter(x => x.name !== name)];
     });
     if (data) items.find(x => x.image === image).preview = data;
     $("add").reset();
+    shot = null;
+    $("shotView").hidden = true;
   }, "Item saved. Dealers will see it in a minute or two.");
 };
 
+// ---------- camera photo ----------
+let shot = null, stream = null;
+$("snap").onclick = async () => {
+  const v = $("video");
+  if (!stream) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      v.srcObject = stream;
+      v.hidden = false;
+      await v.play();
+      $("snap").textContent = "Capture";
+    } catch { $("status").textContent = "Camera could not start. Allow camera access."; }
+    return;
+  }
+  if (!v.videoWidth) return;
+  const c = el("canvas");
+  c.width = v.videoWidth;
+  c.height = v.videoHeight;
+  c.getContext("2d").drawImage(v, 0, 0);
+  c.toBlob(b => {
+    shot = b;
+    $("photo").value = "";
+    $("shotView").src = c.toDataURL("image/jpeg", 0.8);
+    $("shotView").hidden = false;
+  }, "image/jpeg", 0.9);
+  stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  v.hidden = true;
+  $("snap").textContent = "Retake photo";
+};
+$("photo").onchange = () => { shot = null; $("shotView").hidden = true; };
+
+// ---------- dealers (stored in a private repository) ----------
+let book = null, vault = "", lines = [];
+
+async function vaultFile(body) {
+  const res = await fetch(`https://api.github.com/repos/${gh.owner}/${vault}/contents/dealers.json`, {
+    method: body ? "PUT" : "GET", cache: "no-store",
+    headers: { Authorization: "Bearer " + gh.token },
+    body: body && JSON.stringify(body)
+  });
+  if (res.status === 404 && !body) return null;
+  if (!res.ok) throw new Error("Dealer list error " + res.status + ". Check that the token can write to " + vault + ".");
+  return res.json();
+}
+
+async function readBook() {
+  const f = await vaultFile();
+  return { sha: f?.sha, data: f ? JSON.parse(decode(f.content)) : { dealers: [], orders: [] } };
+}
+
+async function saveBook(change) {
+  const { sha, data } = await readBook();
+  change(data);
+  await vaultFile({ message: "Update dealers", sha, content: encode(JSON.stringify(data, null, 2)) });
+  book = data;
+}
+
+async function openDealers() {
+  vault = $("vault").value.trim();
+  const res = await fetch(`https://api.github.com/repos/${gh.owner}/${vault}`, { headers: { Authorization: "Bearer " + gh.token } });
+  if (!res.ok) throw new Error("Cannot open " + vault + ". Create it and add it to your token.");
+  if (!(await res.json()).private) throw new Error(vault + " is public. Make it private first.");
+  book = (await readBook()).data;
+  $("dealerBox").hidden = false;
+  try { if ($("remember").checked) localStorage.setItem("priceListVault", vault); } catch {}
+}
+
+function options(select, names) {
+  const old = select.value;
+  select.replaceChildren(...names.map(n => el("option", n)));
+  if (names.includes(old)) select.value = old;
+}
+
+function dealerView() {
+  if (!book) return;
+  options($("dealer"), book.dealers.map(d => d.name));
+  options($("product"), items.map(i => i.name));
+  $("lines").replaceChildren(table(lines.map(l => [l.name, l.qty + " " + l.unit])));
+  $("orders").replaceChildren(...[...book.orders].reverse().map(o => {
+    const d = book.dealers.find(x => x.name === o.dealer) || {};
+    const box = el("div");
+    const total = o.lines.reduce((t, l) => t + l.qty * l.rate, 0);
+    box.append(el("strong", `${o.date} | ${o.dealer} ${d.phone || ""} ${d.city || ""} | ${o.status}`),
+      table([...o.lines.map(l => [l.name, l.qty + " " + l.unit, "₹" + l.qty * l.rate]), ["Total", "", "₹" + total]]));
+    if (o.status === "Pending") {
+      const ship = el("button", "Mark as shipped"), cancel = el("button", "Cancel shipment");
+      ship.onclick = () => run(() => shipOrder(o.id), "Shipped. Stock reduced.");
+      cancel.onclick = () => run(() => saveBook(b => { b.orders.find(x => x.id === o.id).status = "Cancelled"; }), "Shipment cancelled.");
+      box.append(ship, " ", cancel);
+    }
+    return box;
+  }));
+}
+
+async function shipOrder(id) {
+  const order = (await readBook()).data.orders.find(o => o.id === id);
+  if (order?.status !== "Pending") throw new Error("This shipment is no longer pending. Refresh the page.");
+  await saveList(list => {
+    order.lines.forEach(l => {
+      const item = list.find(x => x.name === l.name);
+      if (!item || Number(item.qty || 0) < l.qty) throw new Error("Not enough stock of " + l.name);
+      item.qty -= l.qty;
+      item.log = [...(item.log || []), { date: today(), at: Date.now(), change: -l.qty }].slice(-100);
+    });
+    return list;
+  });
+  await saveBook(b => { b.orders.find(o => o.id === id).status = "Shipped"; });
+}
+
+$("openDealers").onclick = () => run(openDealers, "Dealer list opened.");
+$("addDealer").onclick = () => {
+  const d = { name: $("dName").value.trim(), phone: $("dPhone").value.trim(), city: $("dCity").value.trim() };
+  if (!d.name) return $("status").textContent = "Enter the dealer name.";
+  run(async () => {
+    await saveBook(b => { b.dealers = [...b.dealers.filter(x => x.name !== d.name), d]; });
+    $("dName").value = $("dPhone").value = $("dCity").value = "";
+  }, "Dealer saved.");
+};
+$("addLine").onclick = () => {
+  const item = items.find(i => i.name === $("product").value), qty = Number($("shipQty").value);
+  if (!item || !Number.isInteger(qty) || qty < 1) return $("status").textContent = "Choose an item and a whole quantity.";
+  const before = lines.find(l => l.name === item.name)?.qty || 0;
+  lines = [...lines.filter(l => l.name !== item.name), { name: item.name, unit: item.unit, rate: Number(item.rate), qty: before + qty }];
+  $("shipQty").value = "";
+  dealerView();
+};
+$("saveOrder").onclick = () => {
+  const dealer = $("dealer").value;
+  if (!dealer || !lines.length) return $("status").textContent = "Choose a dealer and add at least one item.";
+  run(async () => {
+    await saveBook(b => { b.orders.push({ id: Date.now(), date: today(), dealer, lines, status: "Pending" }); });
+    lines = [];
+  }, "Shipment saved as pending.");
+};
+
 $("logout").onclick = () => {
-  try { localStorage.removeItem("priceListLogin"); } catch {}
+  try { localStorage.removeItem("priceListLogin"); localStorage.removeItem("priceListVault"); } catch {}
   location.reload();
 };
 
@@ -240,6 +537,19 @@ try {
     $("login").requestSubmit();
   }
 } catch {}
+
+$("send").onclick = () => {
+  if (!items.length) return alert("There are no items to send yet.");
+  const lines = [...items].sort((a, b) => a.name.localeCompare(b.name))
+    .map((i, n) => `${n + 1}. ${i.name}: ₹${Number(i.rate).toLocaleString("en-IN")} / ${i.unit}`);
+  const text = `${SHOP} price list (${new Date().toLocaleDateString("en-IN")})\n\n${lines.join("\n")}\n\nPhotos: ${location.href.split(/[?#]/)[0]}`;
+  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
+};
+$("pdf").onclick = () => {
+  $("search").value = "";
+  render();
+  window.print();
+};
 
 $("search").oninput = render;
 fetch("items.json?t=" + Date.now()).then(r => r.ok ? r.json() : []).then(d => { if (!gh) items = d; }).catch(() => {}).finally(render);
