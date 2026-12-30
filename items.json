@@ -1,19 +1,5 @@
 [
   {
-    "name": "pipe",
-    "rate": "14",
-    "unit": "pcs",
-    "image": "images/1798620948030.jpg",
-    "code": "",
-    "qty": 0,
-    "history": [
-      {
-        "date": "2026-12-30",
-        "rate": "14"
-      }
-    ]
-  },
-  {
     "name": "PIPE",
     "rate": "25",
     "unit": "PCS",
