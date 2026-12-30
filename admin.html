@@ -41,6 +41,12 @@ video{width:100%;max-width:420px}
   #grid{grid-template-columns:repeat(3,1fr);gap:8px}
   article{break-inside:avoid}
 }
+#tabs{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;gap:6px;padding:10px 0;overflow-x:auto}
+#tabs button{background:var(--card);border:1px solid var(--line);white-space:nowrap}
+#tabs button[aria-pressed="true"]{background:var(--steel);color:#fff}
+section{display:grid;gap:10px;margin-bottom:20px}
+section form,#login{display:grid;gap:10px;max-width:420px;margin-top:12px}
+@media print{#tabs,#add,#logout,#status{display:none!important}}
 .up{color:#b3261e}.down{color:#1b7a3a}
 [hidden]{display:none!important}
 </style>
@@ -246,6 +252,8 @@ $("csv").onclick = () => {
 };
 
 function render() {
+  nav.hidden = !gh;
+  addBox.hidden = !gh;
   report();
   dealerView();
   const q = $("search").value.toLowerCase();
@@ -274,7 +282,7 @@ function render() {
     card.append(img, box);
     return card;
   }));
-  if (!list.length) $("grid").append(el("p", items.length ? "No item matches your search." : "No items yet. The owner can add them below."));
+  if (!list.length) $("grid").append(el("p", items.length ? "No item matches your search." : "No items yet. Connect to add items."));
 }
 
 async function api(path, body) {
@@ -343,7 +351,6 @@ $("login").onsubmit = e => {
     } catch (err) { gh = null; throw err; }
     $("login").hidden = true;
     $("add").hidden = false;
-    $("tools").hidden = false;
     try {
       const v = localStorage.getItem("priceListVault");
       if (v) { $("vault").value = v; await openDealers(); }
@@ -387,6 +394,48 @@ $("add").onsubmit = e => {
     $("shotView").hidden = true;
   }, "Item saved. Dealers will see it in a minute or two.");
 };
+
+// ---------- tabs ----------
+const sections = {};
+const nav = el("nav");
+nav.id = "tabs";
+nav.hidden = true;
+["Items", "Stock", "Dealers", "Shipments"].forEach((name, n) => {
+  const b = el("button", name);
+  b.type = "button";
+  b.onclick = () => showTab(name);
+  nav.append(b);
+  sections[name] = el("section");
+});
+function showTab(name) {
+  [...nav.children].forEach(b => {
+    b.setAttribute("aria-pressed", b.textContent === name);
+    sections[b.textContent].hidden = b.textContent !== name;
+  });
+}
+
+const addBox = el("details");
+addBox.append(el("summary", "+ Add or update an item"), $("add"));
+const dealerList = el("div");
+const [addRow, ...shipParts] = [...$("dealerBox").children];
+const newDealer = el("div"), shipping = el("div");
+newDealer.append(addRow, el("h4", "Your dealers"), dealerList);
+shipping.append(...shipParts);
+newDealer.hidden = shipping.hidden = true;
+const hint = el("p", "Open the dealer list in the Dealers tab first.");
+
+let current = "Stock";
+[...$("tools").children].forEach(node => {
+  if (node.tagName === "H3" && node.textContent.startsWith("Dealers")) current = "Dealers";
+  if (node.id !== "dealerBox") sections[current].append(node);
+});
+sections.Dealers.append(newDealer);
+sections.Shipments.append(hint, shipping);
+sections.Items.append(addBox, $("share"), $("search"), $("grid"));
+
+document.querySelector("main").prepend($("login"), nav, $("status"), ...Object.values(sections), $("logout"));
+$("admin").remove();
+showTab("Items");
 
 // ---------- camera photo ----------
 let shot = null, stream = null;
@@ -452,7 +501,6 @@ async function openDealers() {
   if (!res.ok) throw new Error("Cannot open " + vault + ". Create it and add it to your token.");
   if (!(await res.json()).private) throw new Error(vault + " is public. Make it private first.");
   book = (await readBook()).data;
-  $("dealerBox").hidden = false;
   try { if ($("remember").checked) localStorage.setItem("priceListVault", vault); } catch {}
 }
 
@@ -464,6 +512,11 @@ function options(select, names) {
 
 function dealerView() {
   if (!book) return;
+  newDealer.hidden = shipping.hidden = false;
+  hint.hidden = true;
+  dealerList.replaceChildren(book.dealers.length
+    ? table(book.dealers.map(d => [d.name, d.phone, d.city]))
+    : el("p", "No dealers yet."));
   options($("dealer"), book.dealers.map(d => d.name));
   options($("product"), items.map(i => i.name));
   $("lines").replaceChildren(table(lines.map(l => [l.name, l.qty + " " + l.unit])));
