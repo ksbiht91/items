@@ -41,6 +41,7 @@ td,th{border-bottom:1px solid var(--line);padding:4px;text-align:left}
       <input id="owner" placeholder="GitHub username" required>
       <input id="repo" placeholder="Repository name" required>
       <input id="token" type="password" placeholder="GitHub access token" required>
+      <label><input id="remember" type="checkbox"> Remember me on this device</label>
       <button>Connect</button>
     </form>
     <form id="add" hidden>
@@ -51,6 +52,7 @@ td,th{border-bottom:1px solid var(--line);padding:4px;text-align:left}
       <button>Save item</button>
     </form>
     <p id="status" role="status"></p>
+    <button id="logout" type="button" hidden>Sign out and forget token</button>
   </details>
 </main>
 
@@ -189,6 +191,10 @@ $("login").onsubmit = e => {
     } catch (err) { gh = null; throw err; }
     $("login").hidden = true;
     $("add").hidden = false;
+    $("logout").hidden = false;
+    try {
+      if ($("remember").checked) localStorage.setItem("priceListLogin", JSON.stringify(gh));
+    } catch {}
   }, "Connected. You can add items now.");
 };
 
@@ -217,8 +223,26 @@ $("add").onsubmit = e => {
   }, "Item saved. Dealers will see it in a minute or two.");
 };
 
+$("logout").onclick = () => {
+  try { localStorage.removeItem("priceListLogin"); } catch {}
+  location.reload();
+};
+
+// Sign in automatically if this device was remembered
+try {
+  const saved = JSON.parse(localStorage.getItem("priceListLogin"));
+  if (saved) {
+    $("owner").value = saved.owner;
+    $("repo").value = saved.repo;
+    $("token").value = saved.token;
+    $("remember").checked = true;
+    $("logout").hidden = false;
+    $("login").requestSubmit();
+  }
+} catch {}
+
 $("search").oninput = render;
-fetch("items.json?t=" + Date.now()).then(r => r.ok ? r.json() : []).then(d => { items = d; }).catch(() => {}).finally(render);
+fetch("items.json?t=" + Date.now()).then(r => r.ok ? r.json() : []).then(d => { if (!gh) items = d; }).catch(() => {}).finally(render);
 </script>
 </body>
 </html>
