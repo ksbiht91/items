@@ -254,6 +254,10 @@ function render() {
     const card = el("article"), img = el("img"), box = el("div");
     img.src = i.preview || i.image;
     img.alt = i.name;
+    img.onerror = () => {
+      img.onerror = null;
+      if (gh) img.src = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/HEAD/${i.image}`;
+    };
     const ask = el("a", "Enquire on WhatsApp", "btn");
     ask.href = "https://wa.me/" + PHONE + "?text=" + encodeURIComponent("I am interested in " + i.name);
     ask.target = "_blank";
