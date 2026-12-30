@@ -1,5 +1,17 @@
 [
   {
+    "name": "round lock jaali",
+    "rate": "25",
+    "unit": "pcs",
+    "image": "images/1798612846162.jpg",
+    "history": [
+      {
+        "date": "2026-12-30",
+        "rate": "25"
+      }
+    ]
+  },
+  {
     "name": "hammer",
     "rate": "250",
     "unit": "pcs",
